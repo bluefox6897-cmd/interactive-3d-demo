@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Горящий low-poly 3D-чайник — автономная версия</title>
+  <style>
+    *{box-sizing:border-box}
+    html,body{width:100%;height:100%;margin:0;overflow:hidden}
+    body{background:radial-gradient(ellipse 48% 56% at 50% 54%,#2b2220 0%,#191a20 58%,#101318 100%);font-family:Arial,sans-serif}
+    #teapot{display:block;width:100%;height:100%;cursor:grab;outline:none;touch-action:none}
+    #teapot:active{cursor:grabbing}
+    .hint{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);
+      color:#a99a95;text-shadow:0 1px 4px #000;white-space:nowrap;pointer-events:none;font-size:12px}
+    #message{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+      background:#351b1e;color:#ffe2c4;border:1px solid #e66e34;line-height:1.55;
+      padding:20px;border-radius:8px;max-width:90%;display:none}
+  </style>
+</head>
+<body>
+  <canvas id="teapot" aria-label="Трёхмерный гранёный чайник с анимированным огнём"></canvas>
+  <div class="hint">Потяните, чтобы повернуть · Колесо мыши — масштаб</div>
+  <div id="message" role="alert"></div>
+  <script>
+/* Burning Teapot / offline, WebGL-free genuine 3D polygon projection; 2026 */
+(function(global){
+  "use strict";
+  const TAU = Math.PI * 2;
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const mix = (a, b, t) => a + (b - a) * t;
+  const hash = (n) => { const v = Math.sin(n * 127.1 + 43.37) * 43758.5453123; return v - Math.floor(v); };
+  const hex = (s) => { const v = parseInt(s.replace('#', ''), 16); return [(v >> 16) / 255, ((v >> 8) & 255) / 255, (v & 255) / 255]; };
+  const tint = (c, k) => c.map(x => clamp(x * k, 0, 1));
+  const blend = (a, b, t) => a.map((x, i) => mix(x, b[i], t));
+  const sub = (a, b) => a.map((x, i) => x - b[i]);
+  const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+  const normalize = (a) => { const l = Math.hypot(...a) || 1; return a.map(x => x/l); };
+
+  function makeGeometry() {
+    const solid = [], fire = [];
+    let seq = 0;
+    const metal = hex('#38252a');
+    const darkMetal = hex('#271e26');
+    const copper = hex('#98412c');
+    const ember = hex('#dc4b16');
+    function tri(arr, a, b, c, ca, cb=ca, cc=ca, phase=0) {
+      const n = normalize(cross(sub(b,a), sub(c,a)));
+      for (const [p, col] of [[a,ca],[b,cb],[c,cc]]) {
+        arr.push(p[0],p[1],p[2], col[0],col[1],col[2], n[0],n[1],n[2], phase);
+      }
+    }
+    function quad(arr, a, b, c, d, col, alt=false) {
+      if (alt) {tri(arr,a,b,d,col);tri(arr,b,c,d,tint(col,.88));}
+      else {tri(arr,a,b,c,col);tri(arr,a,c,d,tint(col,1.03));}
+    }
+    function cylinderRings(rings, n, baseColor, irregularity=0, offset=0) {
+      const ring = rings.map((r, j) => Array.from({length:n},(_, i)=> {
+        const ang = (i/n)*TAU+offset;
+        const t = Math.sin(i*9.13+j*2.33)*irregularity;
+        return [(r[1]+t)*Math.cos(ang), r[0]+Math.sin(i*3.7+j)*irregularity*.07, (r[1]+t)*Math.sin(ang)];
+      }));
+      for (let j=0; j<rings.length-1; j++) {
+        for (let i=0; i<n; i++) {
+          const next=(i+1)%n, p0=ring[j][i],p1=ring[j][next],p2=ring[j+1][next],p3=ring[j+1][i];
+          const nz=(p0[2]+p1[2]+p2[2]+p3[2])*.25;
+          const normalShade = mix(.79,1.20,(nz+1.3)/2.6);
+          const jitter = mix(.66,1.32,hash(++seq*1.47));
+          const col=tint(baseColor,normalShade*jitter);
+          const shade = j<2 ? blend(col, darkMetal, .19) : col;
+          if ((i+j)%2) {
+            tri(solid,p0,p3,p1,shade);
+            tri(solid,p1,p3,p2,tint(shade,mix(.76,1.32,hash(seq*2.15))));
+          } else {
+            tri(solid,p0,p2,p1,shade);
+            tri(solid,p0,p3,p2,tint(shade,mix(.78,1.33,hash(seq*1.83))));
+          }
+        }
+      }
+      return ring;
+    }
+
+    // Faceted, irregular polygonal kettle belly: NO smooth normals or textures.
+    cylinderRings([
+      [.31,.63],[.42,1.02],[.74,1.25],[1.18,1.41],[1.74,1.35],[2.04,1.19],[2.17,1.035]
+    ], 13, metal, .045, .08);
+
+    // Upper lip: burnished edge, lid: shallow polygonal roof.
+    cylinderRings([[2.125,1.035],[2.20,1.10],[2.245,1.045]], 13, copper, 0, .08);
+    cylinderRings([[2.235,1.04],[2.30,.96],[2.405,.52],[2.43,.20]], 12, hex('#67332c'), .01, .08);
+    cylinderRings([[2.41,.25],[2.48,.23],[2.56,.13],[2.62,.19],[2.665,.12]], 8, hex('#633126'), 0, .12);
+    // Lid side-mounted warm glints.
+    const lidArc=13;
+    for(let i=0;i<lidArc;i++) {
+      const a=i*TAU/lidArc+.08,b=(i+1)*TAU/lidArc+.08;
+      const lit = i<6? hex('#a74b2e'):hex('#51302b');
+      tri(solid,[.99*Math.cos(a),2.255,.99*Math.sin(a)],
+        [1.055*Math.cos(a),2.217,1.055*Math.sin(a)],
+        [1.055*Math.cos(b),2.217,1.055*Math.sin(b)],tint(lit,mix(.76,1.15,hash(i+52))));
+    }
+
+    // Angular hollow spout. Ring frame perpendicular to its center-line in XY.
+    function tube(points, radii, sides, baseColor, phaseOffset=0) {
+      const rings=[];
+      points.forEach((p,j)=> {
+        const p0=points[Math.max(0,j-1)],p1=points[Math.min(points.length-1,j+1)];
+        const dir=normalize(sub(p1,p0));
+        const side=normalize([-dir[1],dir[0],0]), up=[0,0,1];
+        rings.push(Array.from({length:sides}, (_,i)=> {
+          const a=TAU*i/sides+phaseOffset, r=radii[j];
+          return [p[0]+r*(Math.cos(a)*side[0]+Math.sin(a)*up[0]),
+            p[1]+r*(Math.cos(a)*side[1]+Math.sin(a)*up[1]),
+            p[2]+r*(Math.cos(a)*side[2]+Math.sin(a)*up[2])];
+        }));
+      });
+      for(let j=0;j<rings.length-1;j++)for(let i=0;i<sides;i++){
+        const k=(i+1)%sides;
+        const color=tint(baseColor,mix(.76,1.30,hash(j*19+i*6.2+39)));
+        quad(solid,rings[j][i],rings[j][k],rings[j+1][k],rings[j+1][i],color,(i+j)%2);
+      }
+      return rings;
+    }
+    const spout=tube([[-1.03,1.48,.04],[-1.36,1.31,.03],[-1.59,1.35,.02],[-1.78,1.67,.01],[-2.06,1.86,-.03],[-2.43,1.85,-.05]],
+        [.30,.31,.255,.185,.15,.155],7,hex('#64322e'),.26);
+    // Open nozzle: thin polygonal rim and deep dark recessed central hole.
+    const last=spout[spout.length-1];
+    const dir=normalize(sub([-2.43,1.85,-.05],[-2.06,1.86,-.03]));
+    const holeCenter=[-2.45,1.85,-.05];
+    for(let i=0;i<last.length;i++) {
+      let k=(i+1)%last.length;
+      const col=tint(hex('#b96738'),mix(.65,1.19,hash(i+62)));
+      tri(solid,last[i],last[k],[-2.465,1.85,-.05],col, col,hex('#15151c'));
+      tri(solid,[-2.465,1.85,-.05],last[k],last[i],hex('#17131a'),hex('#32212a'),hex('#32212a'));
+    }
+
+    // Large, faceted polygon-ring handle. Interior is fully hollow.
+    const outer=[
+      [1.04,1.75],[1.47,1.95],[1.99,1.96],[2.30,1.68],[2.27,1.21],
+      [2.03,.82],[1.66,.67],[1.30,.80],[1.05,1.06]
+    ];
+    const inner=[
+      [1.32,1.66],[1.53,1.71],[1.88,1.71],[2.03,1.55],[2.01,1.27],
+      [1.84,1.06],[1.64,1.00],[1.45,1.10],[1.26,1.25]
+    ];
+    for(let i=0;i<outer.length;i++){
+      const j=(i+1)%outer.length;
+      const o0=outer[i],o1=outer[j],n0=inner[i],n1=inner[j];
+      const frontZ=-.08,backZ=-.43;
+      const f=(p,z)=>[p[0],p[1],z];
+      const c=tint(hex('#67352d'),mix(.68,1.32,hash(71+i*7)));
+      quad(solid,f(o0,frontZ),f(o1,frontZ),f(n1,frontZ),f(n0,frontZ),c,i%2);
+      quad(solid,f(o1,backZ),f(o0,backZ),f(n0,backZ),f(n1,backZ),tint(c,.55));
+      quad(solid,f(o0,backZ),f(o1,backZ),f(o1,frontZ),f(o0,frontZ),tint(c,1.24));
+      quad(solid,f(n1,backZ),f(n0,backZ),f(n0,frontZ),f(n1,frontZ),tint(c,.49));
+    }
+
+    // Flame geometry: sculpted polygon sheets standing at different world-space
+    // angles around the teapot. Built as real triangulated 3D planes, not GIFs.
+    const palette={dark:hex('#c82b0e'),edge:hex('#f5460b'),orange:hex('#ff6909'),gold:hex('#ff9914'),light:hex('#ffcd33'),hot:hex('#fff061')};
+    function flame(center, axis, width, height, lean, phase, depth, kind) {
+      const tangent=[Math.cos(axis),0,Math.sin(axis)];
+      const radial=[-Math.sin(axis),0,Math.cos(axis)];
+      const loc=(x,y,z=0)=>[
+        center[0] + tangent[0]*x+radial[0]*(depth+z),
+        center[1]+y,
+        center[2] + tangent[2]*x+radial[2]*(depth+z)
+      ];
+      const w=width,h=height, sway=lean;
+      const pts=[
+        loc(-w*.74, .045, 0),            // lower left
+        loc(-w*.14,-.045, .035),           // hot root
+        loc(w*.78,.075,.00),              // lower right
+        loc(w*.66,h*.31,-.06),           // shoulder
+        loc(w*.22+sway*.28,h*.61,.02),  // throat
+        loc(sway,h,0),                    // pointed tip
+        loc(-w*.34+sway*.12,h*.52,.055),// inward ridge
+        loc(-w*.48,h*.26,-.025),        // left shoulder
+      ];
+      const centerMid=loc(-w*.08+sway*.12,h*.265,.085);
+      const pairs=[[0,1],[1,2],[2,3],[3,4],[4,5],[5,6],[6,7],[7,0]];
+      const outer=[palette.dark,palette.orange,palette.orange,palette.edge,palette.orange,palette.edge,palette.orange,palette.edge];
+      let k=0;
+      for(const [i,j] of pairs){
+        const mid=(i+j)/2;
+        const c0=i===1?palette.light : i===2?palette.gold : outer[i];
+        const c1=j===1?palette.hot : j===2?palette.gold : outer[j%outer.length];
+        const inner=(k<3? palette.light : k<6?palette.gold :palette.orange);
+        tri(fire,centerMid,pts[i],pts[j],tint(inner,kind===0?.85:1),c0,c1,phase);
+        k++;
+      }
+      // Secondary pointed ribbon gives the flame a volumetric, angular center.
+      if(height>1.15){
+        tri(fire,loc(-w*.18,h*.12,.11), loc(w*.10,h*.45,.075), loc(-w*.08+sway*.7,h*.89,-.02),
+          palette.gold,palette.orange,palette.edge,phase+.21);
+        tri(fire,loc(w*.10,h*.45,.077),loc(w*.20,h*.27,.11),loc(-w*.08+sway*.7,h*.89,-.02),
+          palette.light,palette.orange,palette.orange,phase+.16);
+      }
+    }
+    const flameCenters = [];
+    for(let i=0;i<26;i++){
+      let angle=TAU*i/26+.11;
+      const s=Math.sin(angle), back=s<0;
+      const r=mix(1.35,1.68,hash(i*3.7+8));
+      let h= back ? mix(1.45,3.14,hash(i*5.23+11)) : mix(.86,1.73,hash(i*2.73+17));
+      if (back && i%5===0) h+=.50;
+      let w=mix(.36,.77,hash(i*2.23+5));
+      let y=back?.23: .05;
+      let ctr=[Math.cos(angle)*r,y,Math.sin(angle)*r];
+      let seed=1+i*.93;
+      flame(ctr,angle+Math.PI/2,w,h, mix(-.28,.31,hash(i*12.3)),seed,0,back?0:1);
+      flame([ctr[0]*.97,y+.05,ctr[2]*.97],angle+Math.PI/2+.82,w*.50,h*.77,-.10,seed+.17,.10,back?0:1);
+      flameCenters.push({angle,h});
+    }
+    // Tall tongues behind the lid are silhouetted above the kettle.
+    for(let i=0;i<10;i++){
+      let x=mix(-1.10,1.10,i/9),z=-1.25-mix(.0,.2,hash(i*3.7));
+      flame([x,.68,z],0,mix(.39,.76,hash(i*5.1)),mix(2.16,3.43,hash(i*2.91+30)),
+        mix(-.40,.29,hash(i*3.14)),44+i*.75,0,0);
+    }
+    // Foreground flame crown wraps around the lower edge.
+    for(let i=0;i<16;i++){
+      let x=mix(-1.65,1.65,i/15),z=1.47+Math.sin(i*.39)*.16;
+      let h=mix(.62,1.29,hash(i*2.71+66));
+      flame([x,-.035,z],0,mix(.40,.66,hash(i*2.19)),h,mix(-.2,.22,hash(i*1.63+43)),
+        76+i*.67,0,1);
+    }
+    return {solid:new Float32Array(solid),fire:new Float32Array(fire)};
+  }
+
+
+  // WebGL-free Canvas 2D renderer for genuine low-poly 3D triangles.
+  // Projects vertices using a perspective camera and sorts their depth.
+  // This works with file:// and does not need any third-party libraries.
+  function createBurningTeapot(canvas, options = {}) {
+    if (!canvas || !canvas.getContext) throw new Error('Нужен элемент canvas.');
+    const ctx = canvas.getContext('2d', {alpha: true, desynchronized: false});
+    if (!ctx) throw new Error('Canvas 2D недоступен.');
+    const opt = Object.assign({autoRotate:true,interactive:true,transparent:true},options);
+    const geo=makeGeometry();
+    const faces=[];
+    function collect(raw, isFire){
+      for(let i=0;i<raw.length;i+=30){
+        let pts=[],cols=[];
+        for(let j=0;j<3;j++){
+          const t=i+j*10;
+          pts.push([raw[t],raw[t+1],raw[t+2]]);
+          cols.push([raw[t+3],raw[t+4],raw[t+5]]);
+        }
+        faces.push({pts,cols,fire:isFire,phase:raw[i+9],
+          n:[raw[i+6],raw[i+7],raw[i+8]],
+          cy:(pts[0][1]+pts[1][1]+pts[2][1])/3,
+          avg:[0,1,2].map(k=>(cols[0][k]+cols[1][k]+cols[2][k])/3)});
+      }
+    }
+    collect(geo.solid,false);collect(geo.fire,true);
+    const sparks=Array.from({length:54},(_,i)=>{
+      const seed=hash(i*8.13+5),a=hash(i*7.33+51)*TAU,r=.7+hash(i*3.43)*1.53;
+      return {x:Math.cos(a)*r,y:.22+hash(i*9.71)*.68,z:Math.sin(a)*r,
+              s:seed,sz:1.5+hash(i*15.3)*3.6,dy:.26+hash(i*6.7)*.36};
+    });
+    let active=true,raf=0,yaw=-.17,pitch=.24,zoom=1,dragging=false,lastX=0,lastY=0,pointerId=null;
+    let frameWidth=0,frameHeight=0,dpr=1,lastFrame=-Infinity,pausedAt=0,clockBase=performance.now();
+    const clampRgb=x=>Math.max(0,Math.min(255,Math.round(x*255)));
+    const rgb=(v)=>`rgb(${clampRgb(v[0])},${clampRgb(v[1])},${clampRgb(v[2])})`;
+    function sizeCanvas(){
+      const box=canvas.getBoundingClientRect();
+      const w=Math.max(1,box.width),h=Math.max(1,box.height);
+      const targetDpr=Math.min(2,Math.max(1,window.devicePixelRatio||1));
+      // Cap raster size to keep this WebGL-free renderer fluid on large displays.
+      const pixelGuard=Math.sqrt(3400000/(w*h));
+      dpr=Math.min(targetDpr,Math.max(.7,pixelGuard));
+      const bw=Math.round(w*dpr),bh=Math.round(h*dpr);
+      if(canvas.width!==bw || canvas.height!==bh){canvas.width=bw;canvas.height=bh;}
+      frameWidth=w;frameHeight=h;
+    }
+    function camera(t){
+      const angle=yaw + (opt.autoRotate&&!dragging ? Math.sin(t*.27)*.08 : 0);
+      const c=Math.cos(angle),s=Math.sin(angle),cp=Math.cos(pitch),sp=Math.sin(pitch);
+      const direction=[s*cp,sp,c*cp];
+      const right=[c,0,-s], up=[-s*sp,cp,-c*sp];
+      const dist=8.9; // Keep perspective fixed for all parts.
+      const scale=Math.min(frameWidth/6.55,frameHeight/6.55)/zoom;
+      const tx=frameWidth*.50,ty=frameHeight*.522;
+      function project(v){
+        const x=v[0],y=v[1]-1.62,z=v[2];
+        const depth=dist-(x*direction[0]+y*direction[1]+z*direction[2]);
+        if(depth<=.15)return null;
+        const k=scale*dist/depth;
+        return [tx+(x*right[0]+y*right[1]+z*right[2])*k,
+                ty-(x*up[0]+y*up[1]+z*up[2])*k,
+                depth,k];
+      }
+      return {project};
+    }
+    function fireVertex(p,phase,time){
+      const y=p[1], height=clamp((y+.1)/4.4,0,1);
+      const flicker=Math.sin(time*2.9+phase*1.67+y*1.8);
+      const weave=Math.sin(time*4.1+phase*2.25+p[0]*1.5);
+      return [p[0]+(flicker*.19+weave*.055)*height,
+              y+weave*.105*height,
+              p[2]+Math.sin(time*2.4+phase*1.3+p[2])*.10*height];
+    }
+    function fillBackgroundGlow(t){
+      if(opt.transparent === true) {
+        // Glow stays behind the model while the rest stays transparent.
+        const r=Math.min(frameWidth,frameHeight)*.51/zoom;
+        const flicker=.88+.12*Math.sin(t*6.2);
+        const g=ctx.createRadialGradient(frameWidth*.50,frameHeight*(.522+.158/zoom),r*.025,
+                   frameWidth*.50,frameHeight*(.522+.038/zoom),r);
+        g.addColorStop(0,`rgba(239,60,8,${.14*flicker})`);
+        g.addColorStop(.36,`rgba(205,48,8,${.085*flicker})`);
+        g.addColorStop(1,'rgba(15,10,15,0)');
+        ctx.fillStyle=g;ctx.fillRect(0,0,frameWidth,frameHeight);
+      } else {
+        ctx.fillStyle='#15151a';ctx.fillRect(0,0,frameWidth,frameHeight);
+      }
+    }
+    function draw(ts){
+      if(!active)return;
+      raf=requestAnimationFrame(draw);
+      if(ts-lastFrame<29)return;
+      lastFrame=ts;
+      const t=(ts-clockBase)/1000+pausedAt;
+      sizeCanvas();
+      ctx.setTransform(dpr,0,0,dpr,0,0);
+      ctx.clearRect(0,0,frameWidth,frameHeight);
+      fillBackgroundGlow(t);
+      const cam=camera(t),tris=[];
+      // Move flame tongues in 3D, then project every triangle.
+      for(let i=0;i<faces.length;i++){
+        const f=faces[i];
+        const coords=f.fire?f.pts.map(p=>fireVertex(p,f.phase,t)):f.pts;
+        const points=coords.map(cam.project);
+        if(points.some(p=>p===null))continue;
+        const depth=(points[0][2]+points[1][2]+points[2][2])/3;
+        const winding=(points[1][0]-points[0][0])*(points[2][1]-points[0][1])-(points[1][1]-points[0][1])*(points[2][0]-points[0][0]);
+        if(Math.abs(winding)*zoom*zoom<.25)continue;
+        let color;
+        if(f.fire){
+          const intensity=.96+.10*Math.sin(t*5.1+f.phase*1.93+f.cy*2.5);
+          color=[f.avg[0]*intensity*1.11,f.avg[1]*intensity*1.09,f.avg[2]*intensity].map(v=>Math.min(1,v));
+        }else{
+          const n=f.n;
+          const light= Math.max(0,n[0]*(-.3)+n[1]*.50+n[2]*.82);
+          const fromAbove=Math.max(0,n[1]);
+          const lightLevel=.76+.58*light+.08*fromAbove;
+          const reflected=Math.exp(-Math.pow((f.cy-.6)/1.25,2))*(.10+.11*light);
+          const flicker=.9+.10*Math.sin(t*4.5+i*.03);
+          color=[Math.min(1,f.avg[0]*lightLevel+reflected*.45*flicker),
+                 Math.min(1,f.avg[1]*lightLevel*.85+reflected*.08*flicker),
+                 Math.min(1,f.avg[2]*lightLevel*.75+reflected*.02*flicker)];
+        }
+        tris.push({p:points,depth,color,fire:f.fire});
+      }
+      tris.sort((a,b)=>b.depth-a.depth);
+      ctx.lineJoin='round';ctx.lineWidth=.75/zoom;
+      for(const f of tris){
+        const a=f.p;
+        ctx.beginPath();ctx.moveTo(a[0][0],a[0][1]);
+        ctx.lineTo(a[1][0],a[1][1]);ctx.lineTo(a[2][0],a[2][1]);ctx.closePath();
+        ctx.fillStyle=rgb(f.color);ctx.fill();
+        // Same-color thin stroke prevents seams between rasterized polygons.
+        ctx.strokeStyle=ctx.fillStyle;ctx.stroke();
+      }
+      // Rising glowing low-poly sparks drawn in camera space.
+      for(const p of sparks){
+        const d=(t*p.dy+p.s*3.7)%3.7;
+        const alpha=Math.pow(Math.max(0,Math.sin(Math.PI*d/3.7)),.6)*(.32+.48*hash(p.s*8));
+        const v=cam.project([p.x+Math.sin(t*.83+p.s*18+d)*.24,p.y+d,
+                             p.z+Math.cos(t*.71+p.s*9+d)*.20]);
+        if(!v || (Math.abs(p.x)<1.55 && p.y+d<2.1))continue;
+        const r=Math.max(.7/zoom,p.sz*v[3]/120);
+        ctx.globalAlpha=alpha;
+        ctx.fillStyle=p.s>.55?'#ffb52a':p.s>.25?'#ff660e':'#e6400d';
+        ctx.save();ctx.translate(v[0],v[1]);ctx.rotate(.30+p.s*2.7);
+        ctx.fillRect(-r,-r,r*2,r*2);ctx.restore();
+      }
+      ctx.globalAlpha=1;
+    }
+    function down(e){if(!opt.interactive)return;dragging=true;pointerId=e.pointerId;lastX=e.clientX;lastY=e.clientY;
+      if(canvas.setPointerCapture)canvas.setPointerCapture(pointerId);}
+    function move(e){if(!dragging||e.pointerId!==pointerId)return;
+      yaw-=(e.clientX-lastX)*.007;
+      pitch=clamp(pitch+(e.clientY-lastY)*.004,-.19,.65);
+      lastX=e.clientX;lastY=e.clientY;}
+    function up(){dragging=false;pointerId=null;}
+    function wheel(e){if(!opt.interactive)return;e.preventDefault();zoom=clamp(zoom*Math.exp(Math.sign(e.deltaY)*.072),.7,1.72);}
+    canvas.style.touchAction='none';
+    canvas.addEventListener('pointerdown',down);
+    canvas.addEventListener('pointermove',move);
+    canvas.addEventListener('pointerup',up);
+    canvas.addEventListener('pointercancel',up);
+    canvas.addEventListener('wheel',wheel,{passive:false});
+    raf=requestAnimationFrame(draw);
+    return {
+      pause(){if(active){active=false;cancelAnimationFrame(raf);pausedAt+=(performance.now()-clockBase)/1000;}},
+      start(){if(!active){active=true;clockBase=performance.now();raf=requestAnimationFrame(draw);}},
+      setRotation(v){yaw=v;},setZoom(v){zoom=clamp(v,.7,1.72);},
+      destroy(){active=false;cancelAnimationFrame(raf);canvas.removeEventListener('pointerdown',down);
+        canvas.removeEventListener('pointermove',move);canvas.removeEventListener('pointerup',up);
+        canvas.removeEventListener('pointercancel',up);canvas.removeEventListener('wheel',wheel);},
+      canvas
+    };
+  }
+  global.createBurningTeapot=createBurningTeapot;
+})(typeof window!=='undefined'?window:globalThis);
+
+  </script>
+  <script>
+    try {
+      window.teapot3D=createBurningTeapot(document.getElementById('teapot'),{transparent:true,autoRotate:true,interactive:true});
+    } catch (err) {
+      const msg=document.getElementById('message');
+      msg.style.display='block';
+      msg.textContent='Ошибка запуска 3D-сцены: '+(err.message||String(err));
+      console.error(err);
+    }
+  </script>
+</body>
+</html>
